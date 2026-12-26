@@ -266,7 +266,12 @@ impl App {
                         vec2(width, height),
                         Layout::top_down(Align::Min),
                         |ui| {
-                            let composer = if self.error.is_empty() { 166. } else { 195. };
+                            let composer = if self.error.is_empty() { 166. } else { 195. }
+                                + if self.chats[self.active].draft_images.is_empty() {
+                                    0.
+                                } else {
+                                    36.
+                                };
                             ui.allocate_ui_with_layout(
                                 vec2(width, (height - composer).max(80.)),
                                 Layout::top_down(Align::Min),
@@ -396,6 +401,14 @@ impl App {
         let mut changed = false;
         let mut stop = false;
         let mut retry = false;
+        let mut attach = false;
+        let dropped = ui
+            .ctx()
+            .input(|i| i.raw.dropped_files.iter().find_map(|f| f.path.clone()));
+        let can_attach = ready
+            && !busy
+            && self.attachment_task.is_none()
+            && self.chats[self.active].draft_images.len() < 2;
         let chat = &mut self.chats[self.active];
         let id = Id::new(("draft", chat.id));
         let composer = Frame::new()
@@ -500,7 +513,8 @@ impl App {
                                 send |= ui
                                     .add_enabled(
                                         (ready || chat.draft.trim_start().starts_with('/'))
-                                            && !chat.draft.trim().is_empty(),
+                                            && (!chat.draft.trim().is_empty()
+                                                || !chat.draft_images.is_empty()),
                                         primary("↑  Send"),
                                     )
                                     .clicked();
@@ -509,6 +523,10 @@ impl App {
                                         ui.add_enabled(ready, Button::new("Regenerate")).clicked();
                                 }
                             }
+                            attach = ui
+                                .add_enabled(can_attach, Button::new("Attach image"))
+                                .on_hover_text("PNG or JPEG · requires a vision model")
+                                .clicked();
                             if ui.available_width() > 110. {
                                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                     if ui
@@ -577,6 +595,49 @@ impl App {
                     .weak(),
             );
         });
+        if !chat.draft_images.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                let mut remove = None;
+                for (index, image) in chat.draft_images.iter().enumerate() {
+                    if ui
+                        .small_button(format!(
+                            "{} ×",
+                            image.name.chars().take(24).collect::<String>()
+                        ))
+                        .on_hover_text(&image.name)
+                        .clicked()
+                    {
+                        remove = Some(index);
+                    }
+                }
+                if let Some(index) = remove {
+                    chat.draft_images.remove(index);
+                    changed = true;
+                }
+            });
+        }
+        if can_attach && (attach || dropped.is_some()) {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.attachment_task = Some((chat.id, rx));
+            let engine = self.engine.clone();
+            let model = self.settings.model.clone();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let result = engine.vision(&model).and_then(|supported| {
+                    if !supported {
+                        return Err(format!(
+                            "{model} does not advertise vision support. Select a vision model."
+                        ));
+                    }
+                    match dropped {
+                        Some(path) => crate::attachments::read(&path),
+                        None => crate::attachments::pick(),
+                    }
+                });
+                let _ = tx.send(result);
+                ctx.request_repaint();
+            });
+        }
         if stop {
             self.finish(ui.ctx(), Err("Stopped".into()));
         }
@@ -625,6 +686,9 @@ impl App {
                                         ui.set_max_width(ui.available_width() * 0.79);
                                         ui.with_layout(Layout::top_down(Align::Min), |ui| {
                                             ui.label(&message.content);
+                                            for image in &message.images {
+                                                ui.weak(format!("Image · {}", image.name));
+                                            }
                                         });
                                     });
                             });

@@ -3,6 +3,16 @@ use render::{Command, actions, apply};
 use serde_json::json;
 const COUNTER: &str = r#"{"type":"interactive-ui","version":"1.0","title":"Counter","state":{"n":1},"computed":{"total":"n*2"},"tick":{"n":"min(1000000,n+1)"},"components":[{"type":"metric","value":"total"},{"type":"button","label":"Add","set":{"n":"n+1"}},{"type":"timeline"}]}"#;
 
+#[test]
+fn numeric_action_literal() {
+    let source = COUNTER.replace(r#""n":"n+1""#, r#""n":0"#);
+    let spec = Spec::parse(&source).unwrap();
+    assert_eq!(
+        actions(&spec.nodes[1].set, &spec.initial).unwrap()["n"],
+        json!(0)
+    );
+}
+
 fn parse(s: &str) -> (Parser, Vec<Artifact>) {
     let mut parser = Parser::default();
     let mut apps = vec![];

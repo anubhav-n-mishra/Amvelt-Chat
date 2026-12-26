@@ -16,7 +16,7 @@ struct Raw {
     #[serde(default)]
     computed: BTreeMap<String, String>,
     #[serde(default)]
-    tick: BTreeMap<String, String>,
+    tick: BTreeMap<String, V>,
     components: Vec<V>,
 }
 pub struct Spec {
@@ -58,14 +58,13 @@ fn name(k: &str) -> bool {
 fn expression(s: &str) -> Result<Expr> {
     Expr::parse(s)
 }
-fn actions(raw: BTreeMap<String, String>, initial: &State, env: &State) -> Result<Actions> {
+fn actions(raw: BTreeMap<String, V>, initial: &State, env: &State) -> Result<Actions> {
     raw.into_iter()
         .map(|(k, s)| {
             if !initial.contains_key(&k) {
                 return Err(format!("Unknown target {k}"));
             }
-            let expr = expression(&s)?;
-            expr.check(env)?;
+            let expr = value(s, env)?;
             Ok((k, expr))
         })
         .collect()

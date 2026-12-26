@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod artifact;
+mod attachments;
 mod commands;
 mod ollama;
 mod panel;
@@ -16,6 +17,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use store::{Chat, Message, Settings, Store};
 
 struct App {
+    attachment_task: Option<(u128, Receiver<Result<attachments::Attachment, String>>)>,
     engine: ollama::Engine,
     command_output: Option<String>,
     command_task: Option<Receiver<Result<String, String>>>,
@@ -60,6 +62,7 @@ impl App {
         }
         ui::style(ctx, settings.dark);
         Self {
+            attachment_task: None,
             engine: Default::default(),
             command_output: None,
             command_task: None,
@@ -127,7 +130,7 @@ impl App {
         if let Some(i) = self
             .chats
             .iter()
-            .position(|c| c.messages.is_empty() && c.draft.is_empty())
+            .position(|c| c.messages.is_empty() && c.draft.is_empty() && c.draft_images.is_empty())
         {
             self.select(i);
         } else {
@@ -151,18 +154,22 @@ impl App {
         }
         let chat = &mut self.chats[self.active];
         let content = chat.draft.trim().to_owned();
-        if content.is_empty() {
+        if content.is_empty() && chat.draft_images.is_empty() {
             return;
         }
         chat.draft.clear();
         if chat.messages.is_empty() {
-            chat.title = content
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(60)
-                .collect();
+            chat.title = if content.is_empty() {
+                "Image chat".into()
+            } else {
+                content
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(60)
+                    .collect()
+            };
         }
         let lower = content.to_lowercase();
         if lower.starts_with("remember that ") || lower.starts_with("remember: ") {
@@ -176,9 +183,10 @@ impl App {
                 self.save_settings();
             }
         }
-        self.chats[self.active]
-            .messages
-            .push(Message::new("user", content));
+        let chat = &mut self.chats[self.active];
+        let mut message = Message::new("user", content);
+        message.images = std::mem::take(&mut chat.draft_images);
+        chat.messages.push(message);
         self.generate(ctx);
     }
 
@@ -291,6 +299,32 @@ impl App {
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
+        if let Some((id, rx)) = &self.attachment_task {
+            match rx.try_recv() {
+                Ok(result) => {
+                    let id = *id;
+                    self.attachment_task = None;
+                    match result {
+                        Ok(image) => {
+                            if let Some(chat) = self
+                                .chats
+                                .iter_mut()
+                                .find(|c| c.id == id && c.draft_images.len() < 2)
+                            {
+                                chat.draft_images.push(image);
+                                if let Err(e) = self.store.save(chat) {
+                                    self.error = e.to_string();
+                                }
+                            }
+                        }
+                        Err(e) if !e.is_empty() => self.error = e,
+                        Err(_) => (),
+                    }
+                }
+                Err(TryRecvError::Disconnected) => self.attachment_task = None,
+                Err(TryRecvError::Empty) => (),
+            }
+        }
         if let Some(rx) = &self.command_task {
             match rx.try_recv() {
                 Ok(result) => {

@@ -67,6 +67,8 @@ impl Default for Settings {
 pub struct Message {
     pub role: String,
     pub content: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<crate::attachments::Attachment>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub thinking: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -82,6 +84,7 @@ impl Message {
         Self {
             role: role.into(),
             content,
+            images: vec![],
             thinking: String::new(),
             stats: String::new(),
             artifacts: vec![],
@@ -107,6 +110,8 @@ pub struct Chat {
     pub messages: Vec<Message>,
     #[serde(default)]
     pub draft: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub draft_images: Vec<crate::attachments::Attachment>,
 }
 
 impl Chat {
@@ -119,6 +124,7 @@ impl Chat {
             title: "New chat".into(),
             messages: Vec::new(),
             draft: String::new(),
+            draft_images: vec![],
         }
     }
 }

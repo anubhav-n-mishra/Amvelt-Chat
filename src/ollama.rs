@@ -200,6 +200,20 @@ struct Session {
     automatic_gpu: Mutex<std::collections::BTreeSet<(String, u64)>>,
 }
 impl Engine {
+    pub fn vision(&self, model: &str) -> Result<bool, String> {
+        let url = self.endpoint()?;
+        let mut response = agent(Duration::from_secs(10))
+            .post(format!("{url}/show"))
+            .send_json(json!({"model":model}))
+            .map_err(|e| e.to_string())?;
+        let data = response
+            .body_mut()
+            .read_json::<Value>()
+            .map_err(|e| e.to_string())?;
+        Ok(data["capabilities"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|v| v == "vision")))
+    }
     fn endpoint(&self) -> Result<String, String> {
         let mut saved = self.0.endpoint.lock().unwrap();
         if self.0.control.cancelled.load(Ordering::Relaxed) {
@@ -475,6 +489,16 @@ Use bare variable names and expression strings. No JS or HTML. Never use state. 
     let worker = cancelled.clone();
     std::thread::spawn(move || {
         let result = engine.endpoint().and_then(|url| {
+            if request["messages"]
+                .as_array()
+                .is_some_and(|messages| messages.iter().any(|m| m.get("images").is_some()))
+                && !engine.vision(request["model"].as_str().unwrap_or_default())?
+            {
+                return Err(
+                    "This chat contains images. Select a vision-capable model or start a new chat."
+                        .into(),
+                );
+            }
             if worker.load(Ordering::Relaxed) {
                 return Err("Stopped".into());
             }
@@ -550,9 +574,15 @@ fn chat_messages(prompt: &str, memory: &str, custom: &str, history: &[Message]) 
         history
             .iter()
             .filter(|m| {
-                matches!(m.role.as_str(), "user" | "assistant") && !m.content.trim().is_empty()
+                matches!(m.role.as_str(), "user" | "assistant") && (!m.content.trim().is_empty() || !m.images.is_empty())
             })
-            .map(|m| json!({"role":m.role,"content":m.content})),
+            .map(|m| {
+                let mut message=json!({"role":m.role,"content":if m.content.trim().is_empty(){"Describe the attached image."}else{&m.content}});
+                if m.role=="user"&&!m.images.is_empty(){
+                    message["images"]=json!(m.images.iter().map(|image|&image.data).collect::<Vec<_>>());
+                }
+                message
+            }),
     );
     messages
 }
@@ -679,4 +709,21 @@ fn single_system_prefix_for_gguf_models() {
         assert!(text.contains(expected));
     }
     assert_eq!(messages[1]["role"], "user");
+}
+
+#[cfg(test)]
+#[test]
+fn image_only_message_uses_ollama_images_field() {
+    let image = crate::attachments::read(std::path::Path::new("assets/amvelt.png")).unwrap();
+    let mut message = Message::new("user", String::new());
+    message.images.push(image);
+    let payload = chat_messages("system", "", "", &[message]);
+    assert_eq!(payload[1]["role"], "user");
+    assert!(
+        payload[1]["images"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("iVBOR")
+    );
+    assert!(payload[1].get("name").is_none());
 }

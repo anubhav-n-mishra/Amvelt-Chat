@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 #[path = "../src/artifact/mod.rs"]
 mod artifact;
+#[path = "../src/attachments.rs"]
+mod attachments;
 #[path = "../src/ollama.rs"]
 mod ollama;
 #[path = "../src/store.rs"]

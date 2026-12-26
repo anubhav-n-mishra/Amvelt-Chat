@@ -37,6 +37,24 @@ fn numeric_action_literal() {
     );
 }
 #[test]
+fn rainwater_diagram_has_six_units() {
+    let (_, mut artifacts) = parse(&rainwater_diagram());
+    assert_eq!(artifacts.len(), 1);
+    render_at(&mut artifacts[0], 360.);
+    let Program::Ui(spec) = artifacts[0].live.program.as_ref().unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        spec.nodes[3]
+            .value
+            .as_ref()
+            .unwrap()
+            .eval(&State::new())
+            .unwrap(),
+        json!(6)
+    );
+}
+#[test]
 fn calculator_divides_safely() {
     let (_, mut widgets) = parse(&calculator_source("make a calculator").unwrap());
     let widget = &mut widgets[0];

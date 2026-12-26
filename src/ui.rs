@@ -532,8 +532,8 @@ impl App {
                                 }
                             }
                             attach = ui
-                                .add_enabled(can_attach, Button::new("Attach image"))
-                                .on_hover_text("PNG or JPEG · requires a vision model")
+                                .add_enabled(can_attach, Button::new("Attach file"))
+                                .on_hover_text("PDF, text, PNG or JPEG")
                                 .clicked();
                             if ui.available_width() > 110. {
                                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -631,16 +631,17 @@ impl App {
             let model = self.settings.model.clone();
             let ctx = ui.ctx().clone();
             std::thread::spawn(move || {
-                let result = engine.vision(&model).and_then(|supported| {
-                    if !supported {
+                let result = match dropped {
+                    Some(path) => crate::attachments::read(&path),
+                    None => crate::attachments::pick(),
+                }
+                .and_then(|file| {
+                    if file.kind.is_image() && !engine.vision(&model)? {
                         return Err(format!(
                             "{model} does not advertise vision support. Select a vision model."
                         ));
                     }
-                    match dropped {
-                        Some(path) => crate::attachments::read(&path),
-                        None => crate::attachments::pick(),
-                    }
+                    Ok(file)
                 });
                 let _ = tx.send(result);
                 ctx.request_repaint();
@@ -695,7 +696,11 @@ impl App {
                                         ui.with_layout(Layout::top_down(Align::Min), |ui| {
                                             ui.label(&message.content);
                                             for image in &message.images {
-                                                ui.weak(format!("Image · {}", image.name));
+                                                ui.weak(format!(
+                                                    "{} · {}",
+                                                    image.kind.label(),
+                                                    image.name
+                                                ));
                                             }
                                         });
                                     });

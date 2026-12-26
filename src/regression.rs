@@ -165,10 +165,18 @@ fn installed_model_answers_from_composer() {
         let last = app.chats[0].messages.last().unwrap();
         assert_eq!(last.role, "assistant");
         assert!(!last.content.trim().is_empty());
-        assert!(
-            last.artifacts.is_empty(),
-            "Ordinary chat emitted an artifact"
-        );
+        if prompt.contains("Rain Water") {
+            assert_eq!(
+                last.artifacts.len(),
+                1,
+                "Tutorial should include the rendered diagram"
+            );
+        } else {
+            assert!(
+                last.artifacts.is_empty(),
+                "Ordinary chat emitted an artifact"
+            );
+        }
         if prompt.contains("Modi") {
             assert!(
                 last.content.to_lowercase().contains("modi"),

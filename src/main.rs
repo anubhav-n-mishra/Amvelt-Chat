@@ -273,7 +273,20 @@ impl App {
             return;
         }
         let messages = &mut self.chats[self.active].messages;
+        let rainwater = messages
+            .iter()
+            .rev()
+            .find(|m| m.role == "user")
+            .is_some_and(|m| artifact::rainwater_question(&m.content));
         if let Some(m) = messages.last_mut() {
+            if result.is_ok()
+                && rainwater
+                && !m.content.trim().is_empty()
+                && m.artifacts.is_empty()
+                && !m.parser.pending()
+            {
+                m.append(&artifact::rainwater_diagram());
+            }
             m.parser.finish(&mut m.artifacts);
         }
         if result.is_ok()

@@ -1,0 +1,3 @@
+:::ui
+{"version":"1.0","type":"interactive-ui","title":"Counter","state":{"n":1},"tick":{"n":"min(n+1,1000000)"},"components":[{"type":"metric","label":"Count","value":"n"},{"type":"button","label":"Add","set":{"n":"n+1"}},{"type":"button","label":"Reset","set":{"n":"1"}}],"play":{"speed":1000,"enabled":true}}
+:::

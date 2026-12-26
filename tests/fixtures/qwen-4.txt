@@ -1,0 +1,3 @@
+:::ui
+{"components":[{"type":"stepper","bind":"key"},{"type":"button","label":"Insert","set":{"tree":"push(tree,key)"}},{"type":"button","label":"Delete","set":{"tree":"remove(tree,index(tree,key))"}},{"type":"tree","value":"tree"}],"state":{"tree":[],"key":3},"title":"BST Explorer","type":"interactive-ui","version":"1.0"}
+:::

@@ -1,0 +1,4 @@
+:::ui
+{"components":[{"type":"text-input","bind":"text"},{"type":"button","label":"Sort","set":{"a":"split(text)","j":"0"}},{"type":"metric","label":"Array","value":"a"},{"type":"timeline"},{"type":"text","label":"Index","value":"j"}],"state":{"a":[5,3,1,2],"text":"5,3,1,2","j":0},"title":"Sorting Visualizer","type":"interactive-ui","version":"1.0","tick":{"a":"if(at(a,j)>at(a,j+1),swap(a,j,j+1),a)","j":"(j+1)%(len(a)-1)"}
+}
+:::

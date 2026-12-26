@@ -1,0 +1,3 @@
+:::ui
+{"components":[{"type":"text-input","bind":"key"},{"type":"button","label":"Lookup","set":{"hits":"hits+if(contains(cache,key),1,0)","misses":"misses+if(contains(cache,key),0,1)","cache":"if(contains(cache,key),cache,push(cache,key))"}},{"type":"metric","label":"Hits","value":"hits"},{"type":"metric","label":"Misses","value":"misses"}],"state":{"cache":[],"hits":0,"misses":0},"title":"Cache Stats","type":"interactive-ui","version":"1.0"}
+:::

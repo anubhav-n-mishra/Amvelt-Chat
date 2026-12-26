@@ -1,0 +1,3 @@
+:::ui
+{"version":"1.0","type":"interactive-ui","title":"Projectile Motion","state":{"v0":50,"angle":45},"computed":{"h0":"0"},"components":[{"type":"slider","bind":"v0","min":0,"max":100,"step":1,"label":"Initial Speed (m/s)"},{"type":"slider","bind":"angle","min":0,"max":90,"step":1,"label":"Launch Angle (deg)"},{"type":"line","value":"range(51)","y":"max(0,(v0*sin(angle*0.01745)*x/10-4.9*(x/10)^2))","width":"600","height":"400","style":"stroke:#333;fill:none"}]}
+:::

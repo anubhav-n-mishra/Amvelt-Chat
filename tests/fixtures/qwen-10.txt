@@ -1,0 +1,4 @@
+:::app
+<app title="Rock Paper Scissors"><button id="rock">Rock</button><button id="paper">Paper</button><button id="scissors">Scissors</button><output id="score"/><output id="result"/></app>
+<script>function update(state,event){let n=(state.score||0);let player=event.id;let choices=['rock','paper','scissors'];let comp=choices[Math.floor(Math.random()*3)];let result="";if(player===comp)result="Draw";else if((player==='rock'&&comp==='scissors')||(player==='paper'&&comp==='rock')||(player==='scissors'&&comp==='paper'))result="You Win";else result="You Lose";if(result!=="Draw")n++;return {state:{score:n},fields:{score:n,result}};}</script>
+:::

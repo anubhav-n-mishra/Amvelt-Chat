@@ -1,0 +1,17 @@
+# Amvelt Chats
+
+Download the Windows setup from [Releases](https://github.com/anubhav-n-mishra/Amvelt-Chat/releases) or build it using [the installer guide](installer/README.md). Setup installs for the current Windows user and adds Start menu and desktop shortcuts. Existing chats and settings stay in `%LOCALAPPDATA%\Lumen Chat`. The build embeds the [Amvelt icon](assets/amvelt.ico) into the executable. [Logo PNG](assets/amvelt.png)
+
+```powershell
+cargo +stable-x86_64-pc-windows-gnu build --release --target-dir target/engine
+```
+
+Amvelt Chats is a native Rust desktop client. Ollama provides inference and model management. It is discovered automatically, and the Ollama desktop window can stay closed. When no server is listening on the default loopback endpoint, Amvelt Chats starts a supervised local instance when needed. The selected model stays loaded between replies and the app stops its private server on exit. When using an existing Ollama server, Amvelt requests that it unload the models used by the chat session on exit. Ollama may replace the loaded model when you switch models or VRAM is needed.
+
+Use **Resources** to select 2K, 4K, or 8K context and configure the GPU preference. The 2K default lowers KV cache memory at the cost of shorter available history. Full GPU offload is requested by default, with one retry using Ollama’s automatic placement if it fails before streaming text. CPU scheduling, tokenization, and host memory are still involved. A private instance has one inference slot and one loaded model.
+
+Use the model dropdown or `/load MODEL` to switch installed models. Type `/` to open command suggestions above the composer. Use the arrow keys to select and Tab to complete. Type `/help` for command details. Named JSON sessions use the `Sessions` folder inside app data. `/save MODEL` creates a local derivative under a new name, and `/clear` starts an empty context while preserving the previous chat. `/set history` controls slash-command recall with Ctrl+Up and Ctrl+Down. The terminal’s word-wrap toggle controls the streaming text view.
+
+When Ollama supplies a thinking stream, the reply shows it in a collapsed **Local model thinking** section. Use `/think` or `/no-think` to control supported models. **Resources → Show local model thinking** controls display and capture. Model thinking is stored separately from answer text and excluded from subsequent model prompts. New installations start with empty personal memory. Upgrading clears the memory field once for profiles marked as having the old bundled profile. Add your own notes in **Memory**.
+
+Ask for a simulator, calculator, quiz or interactive chart. The model can mix ordinary chat with artifacts. Use **Expand** to open an artifact workspace, and **Actions** to revise, copy source, or export supported formats. Changes within an artifact execute locally without inference. See [the engine guide](docs/generative-ui.md) for protocol and tests.

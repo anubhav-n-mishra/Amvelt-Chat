@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'; connect-src 'none'">
+<title>Amvelt Chats</title>
+<style>
+:root{font:16px system-ui;color-scheme:light dark;accent-color:#117770}
+body{max-width:720px;padding:1rem;margin:auto}
+section,label{display:grid;gap:.6rem;margin:.7rem 0}
+.row,.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1rem}
+.card{border:1px solid #8886;padding:1rem;border-radius:1rem}
+button{background:#117770;color:white;border:0;border-radius:.6rem;padding:.7rem 1rem;font:inherit;cursor:pointer}
+input{font:inherit;max-width:100%}strong{font-size:1.6rem}output{overflow-wrap:anywhere}
+</style>
+<h1></h1><main></main><output id="error" role="alert"></output>
+<script type="application/json" id="tree"><!--DATA--></script>
+<script>
+"use strict";
+const spec=JSON.parse(document.querySelector("#tree").textContent);
+const main=document.querySelector("main"),error=document.querySelector("#error");
+document.querySelector("h1").textContent=document.title=spec.title;
+let state=Object.assign(Object.create(null),spec.state);
+function read(e,env){
+  if(Object.hasOwn(e,"Literal"))return e.Literal;
+  if(Object.hasOwn(e,"Var"))return env[e.Var];
+  const [op,args]=e.Call;
+  if(op==="if")return read(args[read(args[0],env)?1:2],env);
+  const [a,b]=args.map(arg=>read(arg,env));
+  switch(op){
+    case "+":return a+b;case "-":return a-b;case "*":return a*b;case "/":return a/b;
+    case "%":return a%b;case "^":case "pow":return a**b;case "neg":return -a;
+    case "==":return a===b;case "!=":return a!==b;case "<":return a<b;case ">":return a>b;
+    case "<=":return a<=b;case ">=":return a>=b;case "&&":return !!a&&!!b;
+    case "||":return !!a||!!b;case "!":return !a;
+    case "abs":case "round":case "floor":case "ceil":case "sqrt":case "sin":case "cos":case "log":case "log2":return Math[op](a);
+    case "min":case "max":return Math[op](a,b);
+    default:throw Error("Unsupported expression");
+  }
+}
+function derive(input){
+  const env=Object.assign(Object.create(null),input);
+  for(const [key,value] of spec.computed)env[key]=read(value,env);
+  if(Object.values(env).some(x=>typeof x==="number"&&!Number.isFinite(x)))throw Error("Invalid number");
+  return env;
+}
+function update(node,value){
+  try{
+    const next=Object.assign(Object.create(null),state);
+    if(node.bind)next[node.bind]=value;
+    const env=derive(next);
+    for(const [key,expr] of Object.entries(node.set))next[key]=read(expr,env);
+    derive(next);state=next;error.textContent="";draw();
+  }catch(e){error.textContent=e.message}
+}
+function draw(){
+  const env=derive(state);
+  const active=document.activeElement.dataset.key;
+  function render(node){
+    const root=document.createElement("section");
+    root.className=node.kind;
+    if(node.when&&!read(node.when,env))return root;
+    const label=document.createElement("label");
+    label.textContent=node.label||node.bind;
+    root.append(label);
+    if(node.kind==="button"){
+      const button=document.createElement("button");
+      button.textContent=node.label;button.onclick=()=>update(node);root.replaceChildren(button);
+    }else if(node.bind){
+      const input=document.createElement("input");
+      input.type=({slider:"range",number:"number",stepper:"number",toggle:"checkbox",checkbox:"checkbox"})[node.kind]||"text";
+      input.dataset.key=node.bind;
+      input.min=node.min;input.max=node.max;input.step=node.step;input.maxLength=1024;
+      input.value=env[node.bind];input.checked=!!env[node.bind];
+      input.onchange=()=>update(node,input.type==="checkbox"?input.checked:input.type==="text"?input.value:input.valueAsNumber);
+      label.append(input);
+    }else if(node.value){
+      const value=read(node.value,env);
+      const output=document.createElement(node.kind==="metric"?"strong":"output");
+      output.textContent=String(value)+node.suffix;root.append(output);
+      if(node.kind==="progress"){const bar=document.createElement("progress");bar.max=node.max;bar.value=value;root.append(bar)}
+    }else if(node.kind==="divider")root.append(document.createElement("hr"));
+    for(const child of node.children)root.append(render(child));
+    return root;
+  }
+  main.replaceChildren(...spec.nodes.map(render));
+  if(active)Array.from(main.querySelectorAll("input")).find(i=>i.dataset.key===active)?.focus();
+}
+draw();
+</script>
+</html>

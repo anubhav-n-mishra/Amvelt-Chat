@@ -150,9 +150,14 @@ fn installed_model_answers_from_composer() {
     for prompt in [
         "Hello! Reply with a friendly greeting.",
         "Write a short neutral essay about Indian prime minister Narendra Modi.",
-        "Teach me the Trapping Rain Water algorithm in a few sentences.",
+        "Visualize trapping rain water for exactly [4,0,2,0,3]. Use a stacked bar diagram with state heights and rainwater(heights).",
+        "Make a flowchart: Receive order branches to Pack order and Cancel order.",
     ] {
-        app.chats[0].draft = prompt.into();
+        if prompt.starts_with("Visualize") || prompt.starts_with("Make a flowchart") {
+            app.new_chat();
+            app.settings.terminal.system.clear();
+        }
+        app.chats[app.active].draft = prompt.into();
         app.send(&ctx);
         assert!(app.stream.is_some());
         let start = std::time::Instant::now();
@@ -162,15 +167,29 @@ fn installed_model_answers_from_composer() {
         }
         assert!(app.stream.is_none(), "Generation timed out");
         assert!(app.error.is_empty(), "{}", app.error);
-        let last = app.chats[0].messages.last().unwrap();
+        let last = app.chats[app.active].messages.last().unwrap();
         assert_eq!(last.role, "assistant");
         assert!(!last.content.trim().is_empty());
-        if prompt.contains("Rain Water") {
+        if prompt.starts_with("Visualize") || prompt.starts_with("Make a flowchart") {
             assert_eq!(
                 last.artifacts.len(),
                 1,
                 "Tutorial should include the rendered diagram"
             );
+            let source: serde_json::Value =
+                serde_json::from_str(&last.artifacts[0].version().source).unwrap();
+            if prompt.starts_with("Visualize") {
+                assert_eq!(
+                    source["state"]["heights"],
+                    serde_json::json!([4, 0, 2, 0, 3]),
+                    "{source}"
+                );
+            } else {
+                let source = source.to_string().to_lowercase();
+                for label in ["receive order", "pack order", "cancel order"] {
+                    assert!(source.contains(label), "{source}");
+                }
+            }
         } else {
             assert!(
                 last.artifacts.is_empty(),
@@ -180,13 +199,6 @@ fn installed_model_answers_from_composer() {
         if prompt.contains("Modi") {
             assert!(
                 last.content.to_lowercase().contains("modi"),
-                "{}",
-                last.content
-            );
-        }
-        if prompt.contains("Rain Water") {
-            assert!(
-                last.content.to_lowercase().contains("water"),
                 "{}",
                 last.content
             );

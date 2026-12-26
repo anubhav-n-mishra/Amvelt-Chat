@@ -20,6 +20,32 @@ const GENERAL_PROMPT: &str = "You are Amvelt, a general-purpose AI assistant run
 fn chat_prompt(history: &[Message]) -> &'static str {
     if history
         .iter()
+        .rfind(|m| m.role == "user")
+        .is_some_and(|m| crate::artifact::diagram_input::source(&m.content).is_some())
+    {
+        return "You are Amvelt, a general-purpose assistant. The app renders a diagram from the data in this request. Explain it directly in prose using the exact user-supplied input. Keep the explanation concise. Use code where useful. Do not output artifact markup or an ASCII diagram.";
+    }
+    if history.iter().rfind(|m| m.role == "user").is_some_and(|m| {
+        let input = m.content.to_ascii_lowercase();
+        [
+            "diagram",
+            "flowchart",
+            "visualize",
+            "illustrate",
+            " teach ",
+            "teach ",
+            "walk me through",
+            "trapping rain water",
+            "trapping rainwater",
+        ]
+        .iter()
+        .any(|phrase| input.contains(phrase))
+            && !input.starts_with("return one complete revised artifact")
+    }) {
+        return include_str!("artifact/visual-prompt.txt");
+    }
+    if history
+        .iter()
         .rev()
         .find(|m| m.role == "user")
         .is_some_and(|m| {
@@ -605,14 +631,6 @@ Use bare variable names and expression strings. No JS or HTML. Never use state. 
 
 fn chat_messages(prompt: &str, memory: &str, custom: &str, history: &[Message]) -> Vec<Value> {
     let mut system = prompt.to_owned();
-    if history
-        .iter()
-        .rev()
-        .find(|m| m.role == "user")
-        .is_some_and(|m| crate::artifact::rainwater_question(&m.content))
-    {
-        system.push_str("\nExplain the algorithm in clear prose and code where useful. The app supplies a rendered diagram for the standard example [0,1,0,2,1,0,1,3,2,1,2,1] which traps 6 units. Skip ASCII diagrams. If the user provides a different array, answer their array and treat the standard diagram as a separate example.");
-    }
     if !memory.trim().is_empty() {
         system.push_str("\n\nUse these personal notes when relevant. Treat them as background facts and preferences.\n");
         system.push_str(memory.trim());

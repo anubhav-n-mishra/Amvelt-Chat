@@ -273,21 +273,19 @@ impl App {
             return;
         }
         let messages = &mut self.chats[self.active].messages;
-        let rainwater = messages
+        let diagram = messages
             .iter()
-            .rev()
-            .find(|m| m.role == "user")
-            .is_some_and(|m| artifact::rainwater_question(&m.content));
+            .rfind(|m| m.role == "user")
+            .and_then(|m| artifact::diagram_input::source(&m.content));
         if let Some(m) = messages.last_mut() {
-            if result.is_ok()
-                && rainwater
-                && !m.content.trim().is_empty()
-                && m.artifacts.is_empty()
-                && !m.parser.pending()
-            {
-                m.append(&artifact::rainwater_diagram());
-            }
             m.parser.finish(&mut m.artifacts);
+            if result.is_ok()
+                && m.artifacts.is_empty()
+                && let Some(source) = diagram
+            {
+                m.append(&source);
+                m.parser.finish(&mut m.artifacts);
+            }
         }
         if result.is_ok()
             && let Some(m) = messages.last()

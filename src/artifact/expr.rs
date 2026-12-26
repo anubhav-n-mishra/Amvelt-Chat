@@ -109,7 +109,7 @@ impl<'a> Parser<'a> {
                     "if" | "swap" | "clamp" => 3,
                     "min" | "max" | "at" | "push" | "remove" | "contains" | "index" | "pow" => 2,
                     "round" | "floor" | "ceil" | "sqrt" | "abs" | "sin" | "cos" | "log"
-                    | "log2" | "len" | "sort" | "sum" | "range" | "split" => 1,
+                    | "log2" | "len" | "sort" | "sum" | "range" | "split" | "rainwater" => 1,
                     _ => return Err(format!("Unknown function {token}")),
                 };
                 if args.len() != arity {
@@ -246,6 +246,24 @@ impl Expr {
                 arr()?.len()
             }),
             "range" => json!((0..idx(0)?).collect::<Vec<_>>()),
+            "rainwater" => {
+                let heights = arr()?.iter().map(number).collect::<Result<Vec<_>>>()?;
+                if heights.iter().any(|&height| height < 0.) {
+                    return Err("Heights must be nonnegative".into());
+                }
+                let mut left = 0_f64;
+                let mut levels = Vec::with_capacity(heights.len());
+                for &height in &heights {
+                    left = left.max(height);
+                    levels.push(left);
+                }
+                let mut right = 0_f64;
+                for (level, &height) in levels.iter_mut().zip(&heights).rev() {
+                    right = right.max(height);
+                    *level = level.min(right) - height;
+                }
+                json!(levels)
+            }
             "split" => V::Array(
                 a[0].as_str()
                     .ok_or("Expected text")?

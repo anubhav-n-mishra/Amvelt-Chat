@@ -55,6 +55,9 @@ pub struct Node {
     pub rows: Vec<Vec<V>>,
     pub controls: Vec<String>,
     pub edges: Vec<[usize; 2]>,
+    pub edge_labels: Vec<String>,
+    pub stack: Option<Expr>,
+    pub stack_label: String,
     pub points: Vec<Vec<V>>,
 }
 fn name(k: &str) -> bool {
@@ -394,12 +397,27 @@ impl Node {
             "line" | "bar" | "scatter" | "pie" | "histogram" | "heatmap" | "tree" | "graph"
             | "network" | "flowchart" => {
                 n.value = Some(value(o.remove("value").ok_or("Missing chart data")?, env)?);
+                if kind == "bar" {
+                    if let Some(v) = o.remove("stack") {
+                        n.stack = Some(value(v, env)?);
+                    }
+                    n.stack_label = field(&mut o, "stack_label", String::new())?;
+                    if n.stack_label.len() > 100 {
+                        return Err("Stack label is too long".into());
+                    }
+                }
                 if let Some(y) = o.remove("y") {
                     child_env.insert("x".into(), json!(0));
                     n.y = Some(value(y, &child_env)?)
                 }
                 if matches!(kind, "graph" | "network" | "flowchart") {
                     n.edges = field(&mut o, "edges", vec![])?;
+                    n.edge_labels = field(&mut o, "edge_labels", vec![])?;
+                    if (!n.edge_labels.is_empty() && n.edge_labels.len() != n.edges.len())
+                        || n.edge_labels.iter().any(|label| label.len() > 100)
+                    {
+                        return Err("Invalid edge labels".into());
+                    }
                     if n.edges.len() > 256 {
                         return Err("Too many edges".into());
                     }

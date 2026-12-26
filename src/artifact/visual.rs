@@ -108,7 +108,29 @@ pub fn chart(ui: &mut Ui, node: &Node, env: &State) -> Result<()> {
     let p = ui.painter().with_clip_rect(r.expand(5.));
     let accent = ui.visuals().hyperlink_color;
     let lo = samples.iter().copied().fold(0., f64::min);
-    let hi = samples.iter().copied().fold(0., f64::max);
+    let stack = node
+        .stack
+        .as_ref()
+        .map(|expr| -> Result<Vec<f64>> {
+            let data = expr.eval(env)?;
+            let values = data.as_array().ok_or("Expected stack array")?;
+            if values.len() != samples.len() {
+                return Err("Bar and stack lengths differ".into());
+            }
+            let extra = values.iter().map(number).collect::<Result<Vec<_>>>()?;
+            if samples.iter().any(|&v| v < 0.) || extra.iter().any(|&v| !(0.0..=1e30).contains(&v))
+            {
+                return Err("Stacked bars need nonnegative values".into());
+            }
+            Ok(extra)
+        })
+        .transpose()?;
+    let hi = samples
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| v + stack.as_ref().map_or(0., |extra| extra[i]))
+        .fold(0., f64::max);
+    let stack_color = Color32::from_rgb(0, 153, 174);
     let height = |v: f64| ((v - lo) / (hi - lo).max(1e-12)) as f32;
     let step = r.width() / samples.len() as f32;
     let base = r.bottom() - height(0.) * r.height();
@@ -180,6 +202,19 @@ pub fn chart(ui: &mut Ui, node: &Node, env: &State) -> Result<()> {
                         2.,
                         accent,
                     );
+                    if let Some(extra) = &stack
+                        && extra[i] > 0.
+                    {
+                        let top = r.bottom() - height(v + extra[i]) * r.height();
+                        p.rect_filled(
+                            Rect::from_min_max(
+                                pos2(pt.x - step * 0.4, top),
+                                pos2(pt.x + step * 0.4, pt.y),
+                            ),
+                            1.,
+                            stack_color,
+                        );
+                    }
                 }
             }
         }
@@ -199,7 +234,21 @@ pub fn chart(ui: &mut Ui, node: &Node, env: &State) -> Result<()> {
                 accent,
             );
         }
-        response.on_hover_text(format!("{}  ·  {:.4}", index, samples[index]));
+        let mut detail = format!("Index {index} · {}", samples[index]);
+        if let Some(extra) = &stack {
+            detail.push_str(&format!(" + {} {}", extra[index], node.stack_label));
+        }
+        response.on_hover_text(detail);
+    }
+    if stack.is_some() {
+        ui.colored_label(
+            stack_color,
+            if node.stack_label.is_empty() {
+                "Stack"
+            } else {
+                &node.stack_label
+            },
+        );
     }
     ui.weak(format!(
         "{} samples   ·   {:.2} to {:.2}",
@@ -236,19 +285,17 @@ fn diagram(ui: &mut Ui, node: &Node, values: &[V]) -> Result<()> {
                 }
             }
         }
+    } else if node.kind == "flowchart" {
+        positions = flow_positions(values.len(), &edges)?;
     } else {
         for i in 0..values.len() {
             let angle = std::f32::consts::TAU * i as f32 / values.len() as f32;
-            positions.push(if node.kind == "flowchart" {
-                (0.5, i as f32)
-            } else {
-                (0.5 + 0.42 * angle.cos(), 0.5 + 0.42 * angle.sin())
-            });
+            positions.push((0.5 + 0.36 * angle.cos(), 0.5 + 0.40 * angle.sin()));
         }
     }
     let depth = positions.iter().map(|v| v.1).fold(1_f32, f32::max);
     let (r, _) = ui.allocate_exact_size(
-        vec2(ui.available_width(), (depth * 48. + 60.).max(200.)),
+        vec2(ui.available_width(), (depth * 82. + 80.).max(230.)),
         Sense::hover(),
     );
     let p = ui.painter().with_clip_rect(r);
@@ -261,28 +308,122 @@ fn diagram(ui: &mut Ui, node: &Node, values: &[V]) -> Result<()> {
             )
         })
         .collect::<Vec<_>>();
-    for [i, j] in edges {
+    let node_width = if node.kind == "flowchart" {
+        (r.width() / 3. - 10.).clamp(38., 168.)
+    } else {
+        (r.width() * 0.18).clamp(42., 126.)
+    };
+    let half = vec2(node_width / 2., 19.);
+    for (index, [i, j]) in edges.into_iter().enumerate() {
         if i >= pts.len() || j >= pts.len() {
             return Err("Edge outside diagram".into());
         }
-        p.line_segment(
-            [pts[i], pts[j]],
-            Stroke::new(1.5_f32, ui.visuals().hyperlink_color),
-        );
+        let stroke = Stroke::new(1.5_f32, ui.visuals().hyperlink_color);
+        if i == j {
+            p.circle_stroke(pts[i] + vec2(half.x - 8., -19.), 12., stroke);
+            continue;
+        }
+        let vector = pts[j] - pts[i];
+        if vector.length() < 1. {
+            continue;
+        }
+        let direction = vector.normalized();
+        let border = (half.x / direction.x.abs())
+            .min(half.y / direction.y.abs())
+            .min(vector.length() * 0.42);
+        let from = pts[i] + direction * border;
+        let to = pts[j] - direction * border;
+        let wing = vec2(-direction.y, direction.x) * 4.;
+        p.line_segment([from, to], stroke);
+        p.line_segment([to, to - direction * 8. + wing], stroke);
+        p.line_segment([to, to - direction * 8. - wing], stroke);
+        if let Some(label) = node.edge_labels.get(index).filter(|s| !s.is_empty()) {
+            let center = from.lerp(to, 0.5) + vec2(8., 0.);
+            let layout = p.layout_no_wrap(
+                label.chars().take(24).collect(),
+                FontId::proportional(11.),
+                ui.visuals().text_color(),
+            );
+            let rect = Rect::from_center_size(center, layout.size() + vec2(8., 4.));
+            p.rect_filled(rect, 4., ui.visuals().extreme_bg_color);
+            p.galley(
+                center - layout.size() / 2.,
+                layout,
+                ui.visuals().text_color(),
+            );
+        }
     }
     for (i, &pt) in pts.iter().enumerate() {
         let label = display(&values[i]);
-        let rect = Rect::from_center_size(pt, vec2(54., 30.));
+        let rect = Rect::from_center_size(pt, half * 2.);
         p.rect_filled(rect, 9., ui.visuals().selection.bg_fill);
-        p.text(
-            pt,
-            Align2::CENTER_CENTER,
-            label.chars().take(7).collect::<String>(),
+        let layout = p.layout(
+            label.clone(),
             FontId::proportional(13.),
+            ui.visuals().text_color(),
+            node_width - 10.,
+        );
+        p.with_clip_rect(rect.shrink(3.)).galley(
+            pt - layout.size() / 2.,
+            layout,
             ui.visuals().text_color(),
         );
         ui.interact(rect, ui.id().with(i), Sense::hover())
             .on_hover_text(label);
     }
     Ok(())
+}
+
+fn flow_positions(count: usize, edges: &[[usize; 2]]) -> Result<Vec<(f32, f32)>> {
+    let mut outgoing = vec![Vec::new(); count];
+    let mut incoming = vec![0_usize; count];
+    for &[from, to] in edges {
+        if from >= count || to >= count {
+            return Err("Edge outside diagram".into());
+        }
+        if from != to {
+            outgoing[from].push(to);
+            incoming[to] += 1;
+        }
+    }
+    let mut ranks = vec![0; count];
+    let mut queue = (0..count)
+        .filter(|&i| incoming[i] == 0)
+        .collect::<std::collections::VecDeque<_>>();
+    let mut seen = vec![false; count];
+    for fallback in 0..count {
+        if !seen[fallback] && queue.is_empty() {
+            queue.push_back(fallback);
+        }
+        while let Some(from) = queue.pop_front() {
+            if std::mem::replace(&mut seen[from], true) {
+                continue;
+            }
+            for &to in &outgoing[from] {
+                if seen[to] {
+                    continue;
+                }
+                ranks[to] = ranks[to].max(ranks[from] + 1);
+                incoming[to] = incoming[to].saturating_sub(1);
+                if incoming[to] == 0 {
+                    queue.push_back(to);
+                }
+            }
+        }
+    }
+    let mut rows = vec![Vec::new(); count];
+    for (index, rank) in ranks.into_iter().enumerate() {
+        rows[rank].push(index);
+    }
+    let mut positions = vec![(0., 0.); count];
+    let mut row = 0;
+    for row_nodes in rows {
+        for group in row_nodes.chunks(3) {
+            for (column, &node) in group.iter().enumerate() {
+                positions[node] = ((column as f32 + 0.5) / group.len() as f32, row as f32);
+            }
+            row += 1;
+        }
+    }
+    Ok(positions)
 }

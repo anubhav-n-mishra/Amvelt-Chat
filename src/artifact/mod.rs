@@ -1,3 +1,4 @@
+pub mod diagram_input;
 mod export;
 mod expr;
 mod render;
@@ -11,53 +12,6 @@ use schema::Spec;
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, time::Instant};
 pub const INSTRUCTIONS: &str = include_str!("prompt.txt");
-
-pub fn rainwater_question(input: &str) -> bool {
-    let input = input.to_ascii_lowercase();
-    input.contains("trapping rain water") || input.contains("trapping rainwater")
-}
-
-pub fn rainwater_diagram() -> String {
-    let heights = [0, 1, 0, 2, 1, 0, 1, 3, 2, 1, 2, 1];
-    let mut shapes = Vec::new();
-    let mut total = 0;
-    for (index, height) in heights.iter().copied().enumerate() {
-        let left = *heights[..=index].iter().max().unwrap();
-        let right = *heights[index..].iter().max().unwrap();
-        let water = left.min(right) - height;
-        total += water;
-        let x = 12 + 32 * index;
-        if height > 0 {
-            shapes.push(serde_json::json!([
-                "rect",
-                x,
-                178 - height * 48,
-                28,
-                height * 48,
-                "#6842BE"
-            ]));
-        }
-        if water > 0 {
-            shapes.push(serde_json::json!([
-                "rect",
-                x,
-                178 - (height + water) * 48,
-                28,
-                water * 48,
-                "#19B8CE"
-            ]));
-        }
-    }
-    shapes.push(serde_json::json!(["line", 8, 179, 394, 179, "#716886"]));
-    let spec = serde_json::json!({"version":"1.0","type":"interactive-ui","title":"Trapping Rain Water",
-    "components":[
-        {"type":"text","label":"Standard example · [0, 1, 0, 2, 1, 0, 1, 3, 2, 1, 2, 1]"},
-        {"type":"canvas","shapes":shapes},
-        {"type":"text","label":"Violet = terrain · Cyan = trapped water"},
-        {"type":"metric","label":"Total trapped water","value":total,"suffix":" units"}
-    ]});
-    format!("\n\n:::ui\n{spec}\n:::\n")
-}
 
 /// Fast path for an unambiguous request to count through an integer range.
 pub fn counter_range(input: &str) -> Option<(i64, i64)> {

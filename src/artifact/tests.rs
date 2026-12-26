@@ -37,21 +37,46 @@ fn numeric_action_literal() {
     );
 }
 #[test]
-fn rainwater_diagram_has_six_units() {
-    let (_, mut artifacts) = parse(&rainwater_diagram());
-    assert_eq!(artifacts.len(), 1);
-    render_at(&mut artifacts[0], 360.);
-    let Program::Ui(spec) = artifacts[0].live.program.as_ref().unwrap() else {
-        panic!()
-    };
+fn data_driven_diagrams() {
+    let chart = r#"{"version":"1.0","type":"interactive-ui","title":"Water","state":{"h":[4,0,2,0,3]},"components":[{"type":"bar","value":"h","stack":"rainwater(h)","stack_label":"Water"}]}"#;
+    let mut artifact = Artifact::new("ui", chart).unwrap();
+    render_at(&mut artifact, 360.);
+    let expr = expr::Expr::parse("rainwater([4,0,2,0,3])").unwrap();
     assert_eq!(
-        spec.nodes[3]
-            .value
-            .as_ref()
-            .unwrap()
-            .eval(&State::new())
-            .unwrap(),
-        json!(6)
+        expr.eval(&State::new()).unwrap(),
+        json!([0., 3., 1., 3., 0.])
+    );
+    let branching = r#"{"version":"1.0","type":"interactive-ui","title":"Order fulfillment","components":[{"type":"flowchart","value":["Receive payment","Ship order","Request retry"],"edges":[[0,1],[0,2]],"edge_labels":["Paid","Failed"]}]}"#;
+    let mut artifact = Artifact::new("ui", branching).unwrap();
+    render_at(&mut artifact, 360.);
+    let svg = artifact.export_svg().unwrap();
+    assert!(svg.contains("Ship order") && svg.contains("Failed"));
+}
+
+#[test]
+fn explicit_diagram_inputs_are_preserved() {
+    let source = diagram_input::source("Visualize trapping rain water [9,0,2,7]").unwrap();
+    let (_, mut artifacts) = parse(&source);
+    assert_eq!(
+        artifacts[0].version().output.state["heights"],
+        json!([9, 0, 2, 7])
+    );
+    render_at(&mut artifacts[0], 360.);
+    let source = diagram_input::source(
+        "Draw a flowchart: Intake -> Review; Review -> Accept; Review -> Reject",
+    )
+    .unwrap();
+    let (_, mut artifacts) = parse(&source);
+    let artifact = &mut artifacts[0];
+    render_at(artifact, 360.);
+    let spec: serde_json::Value = serde_json::from_str(&artifact.version().source).unwrap();
+    assert_eq!(
+        spec["components"][0]["edges"],
+        json!([[0, 1], [1, 2], [1, 3]])
+    );
+    assert_eq!(
+        spec["components"][0]["value"],
+        json!(["Intake", "Review", "Accept", "Reject"])
     );
 }
 #[test]

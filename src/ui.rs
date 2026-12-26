@@ -537,15 +537,12 @@ impl App {
                                 .clicked();
                             if ui.available_width() > 110. {
                                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                    if ui
-                                        .small_button(if self.settings.memory.trim().is_empty() {
-                                            "+ Add memory"
-                                        } else {
-                                            "Memory on"
-                                        })
-                                        .clicked()
-                                    {
-                                        self.memory = Some(self.settings.memory.clone());
+                                    if self.settings.memory.trim().is_empty(){
+                                        if ui.small_button("+ Add memory").clicked(){self.memory=Some(self.settings.memory.clone());}
+                                    }else{
+                                        if ui.add_enabled(!busy,Button::new("Use memory once").selected(self.use_memory))
+                                            .on_hover_text("Include your saved notes with the next request only.")
+                                            .clicked(){self.use_memory = !self.use_memory;}
                                     }
                                 });
                             }
@@ -667,6 +664,7 @@ impl App {
         let mut actions = crate::panel::Actions::default();
         let streaming = self.stream.is_some() && self.revision.is_none();
         let message_count = chat.messages.len();
+        let mut resume = false;
         if chat.messages.is_empty() {
             ui.add_space(ui.available_height() * 0.25);
             ui.vertical_centered(|ui| {
@@ -724,6 +722,79 @@ impl App {
                                         ui.label(&message.thinking);
                                     });
                                 });
+                            }
+                            if let Some(file) = &message.file {
+                                let last = i + 1 == message_count;
+                                Frame::new()
+                                    .fill(ui.visuals().faint_bg_color)
+                                    .inner_margin(14)
+                                    .corner_radius(12)
+                                    .show(ui, |ui| {
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(RichText::new(&file.name).strong().size(18.));
+                                            ui.weak(format!("{} bytes", message.content.len()));
+                                            if active {
+                                                ui.label("Writing…");
+                                            } else if !file.complete {
+                                                ui.weak("Incomplete");
+                                                if last
+                                                    && self.stream.is_none()
+                                                    && self.models.contains(&self.settings.model)
+                                                    && ui.button("Resume").clicked()
+                                                {
+                                                    resume = true;
+                                                }
+                                            }
+                                            if !active
+                                                && !message.content.is_empty()
+                                                && ui
+                                                    .add(primary(if file.complete {
+                                                        "Save As…"
+                                                    } else {
+                                                        "Save draft…"
+                                                    }))
+                                                    .clicked()
+                                            {
+                                                let result = crate::files::destination(&file.name)
+                                                    .and_then(|dest| {
+                                                        let Some(path) = dest else {
+                                                            return Ok(None);
+                                                        };
+                                                        let bytes = file
+                                                            .bytes(&message.content)
+                                                            .map_err(|e| e.to_string())?;
+                                                        std::fs::write(&path, bytes)
+                                                            .map_err(|e| e.to_string())?;
+                                                        Ok(Some(path.display().to_string()))
+                                                    });
+                                                match result {
+                                                    Ok(Some(path)) => {
+                                                        self.command_output =
+                                                            Some(format!("Saved {path}"))
+                                                    }
+                                                    Err(e) => self.error = e,
+                                                    Ok(None) => (),
+                                                }
+                                            }
+                                        });
+                                        if !message.content.is_empty() {
+                                            ui.collapsing("Preview", |ui| {
+                                                ScrollArea::vertical().max_height(250.).show(
+                                                    ui,
+                                                    |ui| {
+                                                        ui.monospace(
+                                                            message
+                                                                .content
+                                                                .chars()
+                                                                .take(3000)
+                                                                .collect::<String>(),
+                                                        );
+                                                    },
+                                                );
+                                            });
+                                        }
+                                    });
+                                return;
                             }
                             if !active {
                                 message.hydrate();
@@ -833,27 +904,48 @@ impl App {
         if actions.edit.is_some() {
             self.edit = actions.edit;
         }
+        if resume {
+            self.continue_file(ui.ctx());
+        }
     }
 
     fn dialogs(&mut self, ctx: &Context) {
         if let Some(mut text) = self.memory.take() {
+            let screen = ctx.screen_rect();
+            let save = ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::S));
+            let cancel = ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
             let modal = Modal::new(Id::new("memory")).show(ctx, |ui| {
-                ui.set_width(420.);
+                ui.set_width((screen.width() - 48.).min(620.));
                 ui.heading("Personal memory");
-                ui.label("These notes go to the selected model in every chat. Edit them here or start a message with “Remember that …”.");
-                ui.add(TextEdit::multiline(&mut text).desired_rows(7).desired_width(f32::INFINITY).hint_text("Your name, preferences, projects…"));
+                ui.label("Notes stay on this PC. Select Use memory once to include them in your next request.");
+                let height = (screen.height() - 190.).clamp(90., 560.);
+                ScrollArea::vertical()
+                    .id_salt("memory-editor")
+                    .max_height(height)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.add(
+                            TextEdit::multiline(&mut text)
+                                .desired_rows(7)
+                                .desired_width(f32::INFINITY)
+                                .hint_text("Your name, preferences, projects…"),
+                        );
+                    });
                 ui.horizontal(|ui| {
-                    if ui.add(primary("Save")).clicked() {
-                        self.settings.memory = text.trim().into();
-                        self.save_settings();
-                        return true;
-                    }
-                    ui.button("Cancel").clicked()
-                }).inner
+                    let save = ui.add(primary("Save")).on_hover_text("Ctrl+S").clicked() || save;
+                    let cancel = ui.button("Cancel").on_hover_text("Esc").clicked() || cancel;
+                    (save, cancel)
+                })
+                .inner
             });
-            if !modal.inner && !modal.should_close() {
+            let (save, cancel) = modal.inner;
+            if save && !cancel {
+                self.settings.memory = text.trim().into();
+                self.save_settings();
+            } else if !cancel && !modal.should_close() {
                 self.memory = Some(text);
             }
+            self.focus = self.memory.is_none();
         }
         if let Some(mut title) = self.rename.take() {
             let modal = Modal::new(Id::new("rename")).show(ctx, |ui| {

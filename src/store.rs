@@ -65,6 +65,8 @@ impl Default for Settings {
 
 #[derive(Serialize, Deserialize)]
 pub struct Message {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<crate::files::OutputFile>,
     pub role: String,
     pub content: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -83,6 +85,7 @@ impl Message {
     pub fn new(role: &str, content: String) -> Self {
         Self {
             role: role.into(),
+            file: None,
             content,
             images: vec![],
             thinking: String::new(),
@@ -96,7 +99,7 @@ impl Message {
         self.parser.feed(text, &mut self.artifacts);
     }
     pub fn hydrate(&mut self) {
-        if self.role == "assistant" && self.parser.parts.is_empty() {
+        if self.role == "assistant" && self.file.is_none() && self.parser.parts.is_empty() {
             self.parser.feed(&self.content, &mut self.artifacts);
             self.parser.finish(&mut self.artifacts);
         }

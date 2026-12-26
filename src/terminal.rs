@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 pub const COMMANDS: &[(&str, &str)] = &[
     ("/help", "See available commands"),
+    ("/file", "Generate a file from a prompt"),
     ("/no-think", "Disable model thinking"),
     ("/think", "Enable model thinking"),
     ("/load", "Switch model or import a session"),
@@ -50,6 +51,7 @@ pub fn suggestions(input: &str) -> Vec<(&'static str, &'static str)> {
 pub fn insertion(cmd: &str) -> String {
     if [
         "/load",
+        "/file",
         "/save",
         "/set think",
         "/set parameter",

@@ -3,6 +3,8 @@
 mod artifact;
 #[path = "../src/attachments.rs"]
 mod attachments;
+#[path = "../src/files.rs"]
+mod files;
 #[path = "../src/ollama.rs"]
 mod ollama;
 #[path = "../src/store.rs"]
@@ -93,7 +95,7 @@ fn generate_scenarios() {
         for event in rx {
             match event {
                 ollama::Event::Text(text) => output.push_str(&text),
-                ollama::Event::Thinking(_) | ollama::Event::Stats(_) => (),
+                ollama::Event::Thinking(_) | ollama::Event::Stats(_) | ollama::Event::Limit => (),
                 ollama::Event::Finished(result) => result.unwrap(),
             }
         }

@@ -41,6 +41,13 @@ impl App {
             match command{
                 "/help"|"/?"=>Ok(Some(match args{"set"|"/set"=>SET_HELP,"show"|"/show"=>SHOW_HELP,"shortcut"|"shortcuts"=>SHORTCUTS,_=>HELP}.into())),
                 "/clear"=>{self.new_chat();Ok(None)}
+                "/file"=>{
+                    if args.is_empty(){return Err("Use /file NAME.ext followed by a description.".into())}
+                    if !self.models.contains(&self.settings.model){return Err("Select a local model first.".into())}
+                    self.chats[self.active].draft=format!("Generate a file {args}");
+                    self.send(ctx);
+                    Ok(None)
+                }
                 "/bye"|"/exit"=>{ctx.send_viewport_cmd(ViewportCommand::Close);Ok(None)}
                 "/set"=>{
                     let (option,value)=split(args);

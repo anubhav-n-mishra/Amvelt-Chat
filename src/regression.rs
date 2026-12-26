@@ -1,4 +1,45 @@
 use super::*;
+#[test]
+fn file_chunks_bypass_chat_limit_and_survive_reload() {
+    let ctx = Context::default();
+    let mut app = app(&ctx);
+    let mut msg = Message::new("assistant", "a".repeat(1_048_577));
+    msg.file = files::requested("write a text file");
+    app.chats[0].messages.push(msg);
+    app.finish(&ctx, Ok(()));
+    let path = app.store.root.clone();
+    drop(app);
+    let (_, _, chats) = Store::open_at(path).unwrap();
+    let msg = &chats[0].messages[0];
+    assert!(msg.file.as_ref().unwrap().complete);
+    assert_eq!(msg.content.len(), 1_048_577);
+}
+
+#[test]
+#[ignore = "requires local Ollama"]
+fn live_html_file() {
+    let ctx = Context::default();
+    let mut app = app(&ctx);
+    app.settings.model = "qwen-local:latest".into();
+    app.models.push(app.settings.model.clone());
+    app.settings.memory = "PRIVATE_PROFILE_CANARY".into();
+    app.settings.terminal.think = Some(serde_json::json!(false));
+    app.chats[0].draft = "genrate me a html file that teaches syntax of cpp interactively".into();
+    app.send(&ctx);
+    let start = std::time::Instant::now();
+    while app.stream.is_some() && start.elapsed().as_secs() < 180 {
+        app.poll(&ctx);
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    app.engine.shutdown();
+    assert!(app.error.is_empty(), "{}", app.error);
+    let reply = app.chats[0].messages.last().unwrap();
+    assert!(reply.file.as_ref().unwrap().complete);
+    assert!(!reply.content.contains("PRIVATE_PROFILE_CANARY"));
+    assert!(reply.content.contains("<script"));
+    std::fs::write("target/lesson-test.html", &reply.content).unwrap();
+    println!("{} bytes", reply.content.len());
+}
 use eframe::egui::{Pos2, RawInput, Rect, Shape, vec2};
 fn app(ctx: &Context) -> App {
     let root = std::env::temp_dir().join(format!(
@@ -23,6 +64,51 @@ fn text(shapes: &[egui::epaint::ClippedShape], label: &str) -> Rect {
         })
         .unwrap_or_else(|| panic!("Missing {label}"))
 }
+#[test]
+fn long_memory_keeps_actions_visible_and_esc_cancels() {
+    let ctx = Context::default();
+    let mut app = app(&ctx);
+    app.settings.memory = "Saved note".into();
+    app.memory = Some("A long personal note with several lines of text.\n".repeat(250));
+    for size in [vec2(640., 480.), vec2(1536., 840.)] {
+        let screen = Rect::from_min_size(Pos2::ZERO, size);
+        let mut shapes = Vec::new();
+        for _ in 0..3 {
+            shapes = ctx
+                .run(
+                    RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ctx| app.draw(ctx),
+                )
+                .shapes;
+        }
+        for label in ["Save", "Cancel"] {
+            let bounds = text(&shapes, label);
+            assert!(
+                screen.contains_rect(bounds),
+                "{label} outside window: {bounds:?}"
+            );
+        }
+    }
+    let _ = ctx.run(
+        RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        },
+        |ctx| app.draw(ctx),
+    );
+    assert!(app.memory.is_none());
+    assert_eq!(app.settings.memory, "Saved note");
+}
+
 #[test]
 fn chat_layout() {
     let ctx = Context::default();

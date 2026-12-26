@@ -2,6 +2,7 @@
 mod artifact;
 mod attachments;
 mod commands;
+mod files;
 mod ollama;
 mod panel;
 #[cfg(test)]
@@ -17,6 +18,10 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use store::{Chat, Message, Settings, Store};
 
 struct App {
+    use_memory: bool,
+    file_memory: String,
+    file_start: usize,
+    file_limited: bool,
     attachment_task: Option<(u128, Receiver<Result<attachments::Attachment, String>>)>,
     engine: ollama::Engine,
     command_output: Option<String>,
@@ -62,6 +67,10 @@ impl App {
         }
         ui::style(ctx, settings.dark);
         Self {
+            use_memory: false,
+            file_memory: String::new(),
+            file_start: 0,
+            file_limited: false,
             attachment_task: None,
             engine: Default::default(),
             command_output: None,
@@ -108,6 +117,7 @@ impl App {
     }
 
     fn select(&mut self, index: usize) {
+        self.use_memory = false;
         if self.dirty {
             self.save();
         }
@@ -196,6 +206,11 @@ impl App {
 
     fn generate(&mut self, ctx: &Context) {
         self.error.clear();
+        let memory = if std::mem::take(&mut self.use_memory) {
+            self.settings.memory.as_str()
+        } else {
+            ""
+        };
         let chat = &mut self.chats[self.active];
         if chat.messages.last().is_some_and(|m| m.role == "assistant") {
             chat.messages.pop();
@@ -214,11 +229,22 @@ impl App {
             self.focus = true;
             return;
         }
+        if let Some(user) = chat.messages.last()
+            && let Some(file) = files::requested(&user.content)
+        {
+            self.file_memory = memory.to_owned();
+            let mut message = Message::new("assistant", String::new());
+            message.file = Some(file);
+            chat.messages.push(message);
+            self.continue_file(ctx);
+            self.save();
+            return;
+        }
         self.stream = Some(ollama::generate(
             ctx.clone(),
             &self.settings.model,
             &chat.messages,
-            &self.settings.memory,
+            memory,
             self.settings.inference(),
             &self.engine,
         ));
@@ -227,8 +253,57 @@ impl App {
         self.focus = true;
     }
 
+    fn continue_file(&mut self, ctx: &Context) {
+        let chat = &self.chats[self.active];
+        self.file_start = chat.messages.last().unwrap().content.len();
+        self.file_limited = false;
+        self.error.clear();
+        self.stream = Some(ollama::generate_file(
+            ctx.clone(),
+            &self.settings.model,
+            &chat.messages,
+            &self.file_memory,
+            self.settings.inference(),
+            &self.engine,
+        ));
+    }
+
     fn finish(&mut self, ctx: &egui::Context, result: Result<(), String>) {
         self.stream = None;
+        if self.repair.is_none()
+            && self.revision.is_none()
+            && let Some(message) = self.chats[self.active].messages.last_mut()
+            && let Some(file) = &mut message.file
+        {
+            let source = &mut message.content;
+            if let Err(error) = result {
+                self.error = error;
+            } else {
+                let added = &source[self.file_start..];
+                if added.trim().is_empty()
+                    || (self.file_start > 0
+                        && (source[..self.file_start].ends_with(added) || file.restarted(added)))
+                {
+                    source.truncate(self.file_start);
+                    self.error =
+                        "The model stopped making progress. Resume the file to try again.".into();
+                } else if !self.file_limited && file.valid(file.normalized(source)) {
+                    let cleaned = file.normalized(source);
+                    if cleaned.len() != source.len() {
+                        *source = cleaned.to_owned();
+                    }
+                    file.complete = true;
+                } else {
+                    self.save();
+                    self.continue_file(ctx);
+                    return;
+                }
+            }
+            self.file_memory.clear();
+            self.save();
+            self.focus = true;
+            return;
+        }
         if let Some(source) = self.repair.take() {
             if result.is_ok() && artifact::Artifact::new("ui", &source).is_ok() {
                 let mut msg = Message::new("assistant", String::new());
@@ -407,6 +482,14 @@ impl App {
                     }
                 }
                 Ok(Event::Text(text)) => {
+                    if self.repair.is_none()
+                        && self.revision.is_none()
+                        && let Some(message) = self.chats[self.active].messages.last_mut()
+                        && message.file.is_some()
+                    {
+                        message.content.push_str(&text);
+                        continue;
+                    }
                     let length = if let Some(source) = &self.repair {
                         source.len()
                     } else if let Some((_, source)) = &self.revision {
@@ -433,6 +516,7 @@ impl App {
                             .append(&text);
                     }
                 }
+                Ok(Event::Limit) => self.file_limited = true,
                 Ok(Event::Finished(result)) => self.finish(ctx, result),
                 Err(TryRecvError::Disconnected) => {
                     self.finish(ctx, Err("Connection interrupted.".into()))

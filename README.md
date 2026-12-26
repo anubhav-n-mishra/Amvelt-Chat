@@ -14,7 +14,13 @@ Use the model dropdown or `/load MODEL` to switch installed models. Type `/` to 
 
 Click **Attach file** or drop a file into the window. Attach up to two PDFs, UTF-8 text files, PNGs, or JPEGs per message, each no larger than 16 MiB. Documents work with text models. Amvelt extracts PDF text locally and selects short excerpts relevant to each question, including follow-ups. PDFs can contain up to 100 pages and 256 KiB of extracted text. Scanned PDFs need OCR before attaching. Images require a vision-capable model and are resized locally to fit within 1600 × 1600.
 
-When Ollama supplies a thinking stream, the reply shows it in a collapsed **Local model thinking** section. Use `/think` or `/no-think` to control supported models. **Resources → Show local model thinking** controls display and capture. Model thinking is stored separately from answer text and excluded from subsequent model prompts. New installations start with empty personal memory. Upgrading clears the memory field once for profiles marked as having the old bundled profile. Add your own notes in **Memory**.
+When Ollama supplies a thinking stream, the reply shows it in a collapsed **Local model thinking** section. Use `/think` or `/no-think` to control supported models. **Resources → Show local model thinking** controls display and capture. Model thinking is stored separately from answer text and excluded from subsequent model prompts. New installations start with empty personal memory. Add your own notes in **Memory**. Select **Use memory once** to include those notes in the next request. Earlier messages in a conversation remain part of its context, including replies that mention personal information.
+
+## File generation
+
+Ask for a file by name or format, or type `/file lesson.html Create an interactive C++ lesson`. Amvelt supports HTML, Word documents, PDFs, text, Markdown, CSV, JSON and common source formats. The file card shows progress and a short preview. Choose **Save As** to write the result locally. Amvelt keeps the generated text in your conversation and never runs the generated code.
+
+File generation bypasses the ordinary chat size limit. When Ollama reports a token limit, Amvelt asks for the next section using the end of the previous one. **Stop** preserves the draft and **Resume** continues the latest unfinished file. A local model can still omit sections or repeat itself. PDF export uses a basic Latin font. For multilingual text, use DOCX or UTF-8 text.
 
 Use Amvelt for writing, coding, tutorials, and everyday questions. Requests to build interactive tools can produce artifacts. Simple counting and basic calculator requests open built-in tools immediately. Long count ranges advance in batches and stop at the exact target. Use **Expand** for an artifact workspace and **Actions** to revise, copy, or export supported formats. [Artifact engine guide](docs/generative-ui.md)
 

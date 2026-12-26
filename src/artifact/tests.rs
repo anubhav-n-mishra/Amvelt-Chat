@@ -4,6 +4,30 @@ use serde_json::json;
 const COUNTER: &str = r#"{"type":"interactive-ui","version":"1.0","title":"Counter","state":{"n":1},"computed":{"total":"n*2"},"tick":{"n":"min(1000000,n+1)"},"components":[{"type":"metric","value":"total"},{"type":"button","label":"Add","set":{"n":"n+1"}},{"type":"timeline"}]}"#;
 
 #[test]
+fn counter_autoplays_and_reaches_exact_target() {
+    let source = counter_source("count from 1 to 200,000").unwrap();
+    let (_, mut widgets) = parse(&source);
+    let widget = &mut widgets[0];
+    widget.init().unwrap();
+    assert!(widget.live.running);
+    let Program::Ui(spec) = widget.live.program.take().unwrap() else {
+        panic!()
+    };
+    assert_eq!(widget.live.speed, 30.);
+    let state = &mut widget.versions[0].output.state;
+    apply(&spec, state, &mut widget.live, Command::Pause).unwrap();
+    assert!(!widget.live.running);
+    apply(&spec, state, &mut widget.live, Command::Play).unwrap();
+    for _ in 0..601 {
+        apply(&spec, state, &mut widget.live, Command::Tick).unwrap();
+    }
+    assert_eq!(state["n"].as_f64(), Some(200000.));
+    assert!(!widget.live.running);
+    apply(&spec, state, &mut widget.live, Command::Reset).unwrap();
+    assert_eq!(state["n"], 1);
+}
+
+#[test]
 fn numeric_action_literal() {
     let source = COUNTER.replace(r#""n":"n+1""#, r#""n":0"#);
     let spec = Spec::parse(&source).unwrap();
@@ -11,6 +35,22 @@ fn numeric_action_literal() {
         actions(&spec.nodes[1].set, &spec.initial).unwrap()["n"],
         json!(0)
     );
+}
+#[test]
+fn calculator_divides_safely() {
+    let (_, mut widgets) = parse(&calculator_source("make a calculator").unwrap());
+    let widget = &mut widgets[0];
+    widget.init().unwrap();
+    let Program::Ui(spec) = widget.live.program.as_ref().unwrap() else {
+        panic!()
+    };
+    let value = spec.nodes[1].value.as_ref().unwrap();
+    let mut input = spec.initial.clone();
+    input.insert("a".into(), json!(12));
+    input.insert("op".into(), json!("÷"));
+    assert_eq!(value.eval(&input).unwrap(), "Cannot divide by zero");
+    input.insert("b".into(), json!(4));
+    assert_eq!(value.eval(&input).unwrap().as_f64(), Some(3.));
 }
 
 fn parse(s: &str) -> (Parser, Vec<Artifact>) {

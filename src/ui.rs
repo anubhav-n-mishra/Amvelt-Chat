@@ -2,7 +2,7 @@ use crate::{App, ollama};
 use eframe::egui::*;
 use egui_commonmark::CommonMarkViewer;
 
-const TEAL: Color32 = Color32::from_rgb(66, 55, 170);
+const TEAL: Color32 = Color32::from_rgb(89, 49, 186);
 const MINT: Color32 = Color32::from_rgb(198, 190, 255);
 
 pub fn style(ctx: &Context, dark: bool) {
@@ -31,7 +31,7 @@ pub fn style(ctx: &Context, dark: bool) {
     v.panel_fill = if dark {
         Color32::from_rgb(20, 20, 30)
     } else {
-        Color32::from_rgb(249, 249, 254)
+        Color32::from_rgb(251, 249, 255)
     };
     v.window_fill = v.panel_fill;
     v.extreme_bg_color = if dark {
@@ -42,12 +42,12 @@ pub fn style(ctx: &Context, dark: bool) {
     v.faint_bg_color = if dark {
         Color32::from_rgb(35, 34, 50)
     } else {
-        Color32::from_rgb(235, 234, 249)
+        Color32::from_rgb(237, 227, 254)
     };
     v.selection.bg_fill = if dark {
         Color32::from_rgb(60, 53, 100)
     } else {
-        Color32::from_rgb(225, 220, 250)
+        Color32::from_rgb(227, 212, 255)
     };
     v.selection.stroke = Stroke::new(1_f32, if dark { MINT } else { TEAL });
     v.hyperlink_color = v.selection.stroke.color;
@@ -512,7 +512,15 @@ impl App {
                             } else {
                                 send |= ui
                                     .add_enabled(
-                                        (ready || chat.draft.trim_start().starts_with('/'))
+                                        (ready
+                                            || chat.draft.trim_start().starts_with('/')
+                                            || (chat.draft_images.is_empty()
+                                                && (crate::artifact::counter_range(&chat.draft)
+                                                    .is_some()
+                                                    || crate::artifact::calculator_source(
+                                                        &chat.draft,
+                                                    )
+                                                    .is_some())))
                                             && (!chat.draft.trim().is_empty()
                                                 || !chat.draft_images.is_empty()),
                                         primary("↑  Send"),

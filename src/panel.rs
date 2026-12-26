@@ -41,7 +41,7 @@ impl Actions {
                 .fill(ui.visuals().extreme_bg_color)
                 .stroke(Stroke::new(
                     1_f32,
-                    ui.visuals().widgets.noninteractive.bg_stroke.color,
+                    ui.visuals().hyperlink_color.gamma_multiply(0.65),
                 ))
                 .inner_margin(14)
                 .corner_radius(14)
@@ -49,7 +49,12 @@ impl Actions {
                     ui.set_width(ui.available_width());
                     let title = a.title();
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(title).strong().size(18.));
+                        ui.label(
+                            RichText::new(title)
+                                .color(ui.visuals().hyperlink_color)
+                                .strong()
+                                .size(20.),
+                        );
                         if !expanded && ui.button("Expand").clicked() {
                             self.open = Some(id);
                         }

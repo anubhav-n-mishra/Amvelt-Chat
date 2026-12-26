@@ -12,6 +12,71 @@ use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, time::Instant};
 pub const INSTRUCTIONS: &str = include_str!("prompt.txt");
 
+/// Fast path for an unambiguous request to count through an integer range.
+pub fn counter_range(input: &str) -> Option<(i64, i64)> {
+    let normalized = input
+        .trim()
+        .trim_end_matches(['.', '!', '?'])
+        .to_ascii_lowercase();
+    let mut words = normalized.split_whitespace();
+    if words.next()? != "count" || words.next()? != "from" {
+        return None;
+    }
+    let start = words.next()?.replace(',', "").parse::<i64>().ok()?;
+    if words.next()? != "to" {
+        return None;
+    }
+    let end = words.next()?.replace(',', "").parse::<i64>().ok()?;
+    let suffix = words.collect::<Vec<_>>().join(" ");
+    if !matches!(
+        suffix.as_str(),
+        "" | "using an interactive player"
+            | "using a interactive player"
+            | "with an interactive player"
+    ) {
+        return None;
+    }
+    if start.unsigned_abs() > 1_000_000_000 || end.unsigned_abs() > 1_000_000_000 {
+        return None;
+    }
+    Some((start, end))
+}
+pub fn counter_source(input: &str) -> Option<String> {
+    let (start, end) = counter_range(input)?;
+    let span = start.abs_diff(end);
+    let increment = span.div_ceil(600).max(1);
+    let advance = if start <= end {
+        format!("min(n+{increment},target)")
+    } else {
+        format!("max(n-{increment},target)")
+    };
+    let spec = serde_json::json!({
+        "version":"1.0","type":"interactive-ui","title":format!("Count from {start} to {end}"),
+        "state":{"n":start,"target":end},
+        "autoplay":true,"speed":30,
+        "tick":{"n":advance},
+        "components":[
+            {"type":"grid","children":[{"type":"metric","label":"Count","value":"n"},{"type":"metric","label":"Remaining","value":"abs(target-n)"}]},
+            {"type":"progress","label":"Progress","max":100,"value":if span==0{"100".into()}else{format!("100*(1-abs(target-n)/{span})")},"suffix":"%"},
+            {"type":"row","children":[{"type":"play"},{"type":"speed"},{"type":"reset"}]}
+        ]
+    });
+    Some(format!(":::ui\n{spec}\n:::"))
+}
+pub fn calculator_source(input: &str) -> Option<String> {
+    let input = input
+        .trim()
+        .trim_end_matches(['.', '!', '?'])
+        .to_ascii_lowercase();
+    if !matches!(
+        input.as_str(),
+        "make a calculator" | "build a calculator" | "create a calculator" | "basic calculator"
+    ) {
+        return None;
+    }
+    Some(concat!(":::ui\n",r#"{"version":"1.0","type":"interactive-ui","title":"Calculator","state":{"a":0,"b":0,"op":"+"},"components":[{"type":"row","children":[{"type":"number","label":"First number","bind":"a"},{"type":"select","label":"Operation","bind":"op","options":["+","-","×","÷"]},{"type":"number","label":"Second number","bind":"b"}]},{"type":"metric","label":"Result","value":"if(op=='+',a+b,if(op=='-',a-b,if(op=='×',a*b,if(b==0,'Cannot divide by zero',a/b))))"}]}"#,"\n:::").into())
+}
+
 pub enum Part {
     Text(String),
     Widget(usize),
@@ -133,6 +198,7 @@ impl Program {
 }
 #[derive(Default)]
 struct Live {
+    autoplay_pending: bool,
     program: Option<Program>,
     env: State,
     undo: VecDeque<State>,
@@ -243,6 +309,7 @@ impl Artifact {
             Err(e) => return Err(e),
         };
         let mut output = sandbox::Output::default();
+        let autoplay_pending = matches!(&program,Program::Ui(spec) if spec.autoplay);
         if let Program::Ui(spec) = &program {
             output.state = spec.initial.clone()
         }
@@ -258,7 +325,10 @@ impl Artifact {
                 .as_nanos(),
             versions: vec![version],
             current: 0,
-            live: Live::default(),
+            live: Live {
+                autoplay_pending,
+                ..Default::default()
+            },
         })
     }
     pub fn version(&self) -> &Version {
@@ -283,18 +353,18 @@ impl Artifact {
             let v = self.version();
             let program = Program::compile(&v.mode, &v.source)?;
             if let Program::Ui(s) = &program {
-                self.live.env = s.derive(&v.output.state)?
+                self.live.env = s.derive(&v.output.state)?;
+                self.live.speed = s.speed;
+                self.live.running = std::mem::take(&mut self.live.autoplay_pending);
             } else {
                 visual::validate_shapes(&v.output.canvas)?;
                 self.live.initialized = !v.output.fields.is_empty() || !v.output.state.is_empty();
             }
             self.live.program = Some(program);
-            self.live.speed = 1.;
         }
         Ok(())
     }
     pub fn suspend(&mut self) {
-        self.live.running = false;
         self.live.last = None;
         self.live.pending = None;
         self.live.initialized =

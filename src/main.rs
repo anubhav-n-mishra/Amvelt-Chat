@@ -149,7 +149,11 @@ impl App {
             self.run_command(ctx, &draft);
             return;
         }
-        if !self.models.contains(&self.settings.model) {
+        if !self.models.contains(&self.settings.model)
+            && (!self.chats[self.active].draft_images.is_empty()
+                || (artifact::counter_range(&draft).is_none()
+                    && artifact::calculator_source(&draft).is_none()))
+        {
             return;
         }
         let chat = &mut self.chats[self.active];
@@ -195,6 +199,20 @@ impl App {
         let chat = &mut self.chats[self.active];
         if chat.messages.last().is_some_and(|m| m.role == "assistant") {
             chat.messages.pop();
+        }
+        if let Some(user) = chat.messages.last()
+            && user.role == "user"
+            && user.images.is_empty()
+            && let Some(source) = artifact::counter_source(&user.content)
+                .or_else(|| artifact::calculator_source(&user.content))
+        {
+            let mut reply = Message::new("assistant", String::new());
+            reply.append(&source);
+            reply.parser.finish(&mut reply.artifacts);
+            chat.messages.push(reply);
+            self.save();
+            self.focus = true;
+            return;
         }
         self.stream = Some(ollama::generate(
             ctx.clone(),
@@ -262,7 +280,6 @@ impl App {
             && let Some(m) = messages.last()
             && let [artifact::Part::Invalid(reason, source)] = m.parser.parts.as_slice()
             && m.content.trim_start().starts_with(":::ui")
-            && reason != "Unfinished artifact"
             && source.len() < 6000
             && self.models.contains(&self.settings.model)
         {

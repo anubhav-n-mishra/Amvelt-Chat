@@ -149,7 +149,8 @@ fn installed_model_answers_from_composer() {
     app.settings.terminal.think = Some(serde_json::json!(false));
     for prompt in [
         "Hello! Reply with a friendly greeting.",
-        "Say goodbye briefly.",
+        "Write a short neutral essay about Indian prime minister Narendra Modi.",
+        "Teach me the Trapping Rain Water algorithm in a few sentences.",
     ] {
         app.chats[0].draft = prompt.into();
         app.send(&ctx);
@@ -164,6 +165,24 @@ fn installed_model_answers_from_composer() {
         let last = app.chats[0].messages.last().unwrap();
         assert_eq!(last.role, "assistant");
         assert!(!last.content.trim().is_empty());
+        assert!(
+            last.artifacts.is_empty(),
+            "Ordinary chat emitted an artifact"
+        );
+        if prompt.contains("Modi") {
+            assert!(
+                last.content.to_lowercase().contains("modi"),
+                "{}",
+                last.content
+            );
+        }
+        if prompt.contains("Rain Water") {
+            assert!(
+                last.content.to_lowercase().contains("water"),
+                "{}",
+                last.content
+            );
+        }
         assert!(
             app.engine.resident(&model),
             "Ollama unloaded the model between replies"

@@ -401,13 +401,29 @@ fn draw_node(
             }
             match kind {
                 "metric" => {
-                    ui.label(RichText::new(text).size(24.).strong());
+                    Frame::new()
+                        .fill(ui.visuals().selection.bg_fill)
+                        .corner_radius(9)
+                        .inner_margin(8)
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(text)
+                                    .color(ui.visuals().hyperlink_color)
+                                    .size(26.)
+                                    .strong(),
+                            );
+                        });
                 }
                 "status" => {
                     ui.colored_label(ui.visuals().hyperlink_color, format!("● {text}"));
                 }
                 "progress" => {
-                    ui.add(ProgressBar::new((number(&v)? / n.max) as f32).text(text));
+                    ui.add(
+                        ProgressBar::new((number(&v)? / n.max) as f32)
+                            .fill(Color32::from_rgb(0, 119, 103))
+                            .text(RichText::new(text).color(ui.visuals().text_color()))
+                            .desired_height(22.),
+                    );
                 }
                 "math" | "code" => {
                     ui.monospace(text);
@@ -546,7 +562,13 @@ fn draw_node(
                     match control {
                         "play" => {
                             if ui
-                                .button(if live.running { "Pause" } else { "Play" })
+                                .add(
+                                    Button::new(
+                                        RichText::new(if live.running { "Pause" } else { "Play" })
+                                            .color(Color32::WHITE),
+                                    )
+                                    .fill(Color32::from_rgb(91, 50, 191)),
+                                )
                                 .clicked()
                             {
                                 *cmd = Some(Command::Play)

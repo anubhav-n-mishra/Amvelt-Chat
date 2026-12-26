@@ -17,13 +17,22 @@ struct Raw {
     computed: BTreeMap<String, String>,
     #[serde(default)]
     tick: BTreeMap<String, V>,
+    #[serde(default)]
+    autoplay: bool,
+    #[serde(default = "default_speed")]
+    speed: f64,
     components: Vec<V>,
+}
+fn default_speed() -> f64 {
+    1.
 }
 pub struct Spec {
     pub title: String,
     pub initial: State,
     pub computed: Vec<(String, Expr)>,
     pub tick: Actions,
+    pub autoplay: bool,
+    pub speed: f64,
     pub nodes: Vec<Node>,
 }
 #[derive(Default, serde::Serialize)]
@@ -109,6 +118,9 @@ impl Spec {
             computed.push((k, e));
         }
         let tick = actions(raw.tick, &raw.state, &env)?;
+        if !(0.1..=500.).contains(&raw.speed) || (raw.autoplay && tick.is_empty()) {
+            return Err("Playback needs a valid speed and autoplay requires tick actions".into());
+        }
         let mut count = 0;
         let nodes = raw
             .components
@@ -120,6 +132,8 @@ impl Spec {
             initial: raw.state,
             computed,
             tick,
+            autoplay: raw.autoplay,
+            speed: raw.speed,
             nodes,
         };
         spec.derive(&spec.initial)?;
